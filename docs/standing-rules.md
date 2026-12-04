@@ -5,3 +5,5 @@
 - Progression: every set hits target reps at target weight -> +5 lb (+2.5 lb dumbbell and arm/isolation work).
 - Shared exercises keep separate progress per schedule; PR is shown per schedule and overall.
 - Small releases; tell him to close and reopen the Home Screen app after each release.
+
+- Session PR (v1.1): the line under each exercise is the best session for that schedule, grouped as "N x reps @ weight lb" (joined by " & ", heaviest first). Best session = heaviest top set, then highest volume (weight × reps of all working sets), then most recent. Until a session is logged, seed from the starting program (e.g. "3 x 5 @ 145 lb"). A and B stay separate; overall is also shown on the exercise screen when it differs. Dumbbell / per-leg notes stay on the line.

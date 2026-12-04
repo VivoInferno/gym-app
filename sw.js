@@ -2,8 +2,8 @@
 //  - app shell (html/js/css/json): network-first (bypassing the HTTP cache), cache fallback when offline/slow
 //  - icons: cache-first
 //  - new versions activate immediately (skipWaiting + clients.claim); the page reloads once on controllerchange
-// CACHE must match APP_VERSION in app.js (v1.0 -> gym-v1-0); a unit test enforces it.
-const CACHE = 'gym-v1-0';
+// CACHE must match APP_VERSION in app.js (v1.1 -> gym-v1-1); a unit test enforces it.
+const CACHE = 'gym-v1-1';
 const ASSETS = ['./', 'index.html', 'styles.css', 'logic.js', 'app.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const NET_TIMEOUT = 3500;
 

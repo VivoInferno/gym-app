@@ -159,8 +159,60 @@
     return sortedSessions(state).filter(s => (!schedule || s.schedule === schedule) && s.id !== excludeId && doneSets(s.entries[exId]).length > 0);
   }
 
-  // PR = heaviest weight completed (ties: more reps). Baseline = his starting weights (the seed), then logged sets.
-  // schedule === null -> across both schedules ("all").
+  // Group identical working sets (same weight and reps). Heaviest first, then more reps.
+  function groupSets(sets) {
+    const map = {};
+    for (const s of doneSets(sets)) {
+      const k = s.w + '|' + s.r;
+      if (!map[k]) map[k] = { n: 0, r: s.r, w: s.w };
+      map[k].n++;
+    }
+    return Object.keys(map).map(k => map[k]).sort((a, b) => b.w - a.w || b.r - a.r || b.n - a.n);
+  }
+  // One group: "3 x 5 @ 145 lb". Dumbbell / per-leg notes stay on each group.
+  function groupLabel(g, ex) {
+    return g.n + ' x ' + g.r + (ex && ex.perLeg ? ' per leg' : '') + ' @ ' + fmt(g.w) + ' lb' + (ex && ex.db ? ' DBs' : '');
+  }
+  function sessionLine(groups, ex) { return (groups || []).map(g => groupLabel(g, ex)).join(' & '); }
+
+  function sessionScore(entry) {
+    const d = doneSets(entry);
+    if (!d.length) return null;
+    return { top: Math.max.apply(null, d.map(s => s.w)), volume: d.reduce((a, s) => a + s.w * s.r, 0), groups: groupSets(d) };
+  }
+  // Best session: heaviest top set, then highest volume (weight × reps, all working sets), then most recent.
+  function betterSession(a, b) {
+    if (!b) return true;
+    if (a.top !== b.top) return a.top > b.top;
+    if (a.volume !== b.volume) return a.volume > b.volume;
+    if (a.date !== b.date) return a.date > b.date;
+    return (a.ts || 0) >= (b.ts || 0);
+  }
+
+  // Session PR line for a schedule (or overall if schedule is null).
+  // Until a session is logged for that scope, seed from the current program target (the starting plan until he edits it).
+  function prSession(state, exId, schedule, excludeId) {
+    const seedEx = schedule ? findExercise(state, schedule, exId) : (findExercise(state, 'A', exId) || findExercise(state, 'B', exId));
+    let best = null;
+    for (const sess of sessionsWith(state, exId, schedule, excludeId)) {
+      const m = sessionScore(sess.entries[exId]); if (!m) continue;
+      const cand = { top: m.top, volume: m.volume, groups: m.groups, date: sess.date, ts: sess.ts, schedule: sess.schedule, sessionId: sess.id, source: 'logged', seeded: false };
+      if (betterSession(cand, best)) best = cand;
+    }
+    if (best) { best.line = sessionLine(best.groups, seedEx || findExercise(state, best.schedule, exId)); return best; }
+    if (!seedEx) return null;
+    const groups = [{ n: seedEx.sets, r: seedEx.reps, w: seedEx.weight }];
+    return { top: seedEx.weight, volume: seedEx.weight * seedEx.reps * seedEx.sets, groups, date: null, ts: 0, schedule: schedule || seedEx.schedule || 'A', source: 'baseline', seeded: true, line: sessionLine(groups, seedEx) };
+  }
+  function isNewSessionPR(state, exId, schedule, entry, excludeId) {
+    const now = sessionScore(entry); if (!now) return false;
+    const prev = prSession(state, exId, schedule, excludeId);
+    if (!prev) return true;
+    return now.top > prev.top || (now.top === prev.top && now.volume > prev.volume);
+  }
+
+  // Single-set PR (heaviest weight completed, ties: more reps). Still used for est. 1RM.
+  // Baseline = starting weights, then logged sets. schedule === null -> across both schedules.
   function prFor(state, exId, schedule, excludeId) {
     let best = null, bestE = null;
     const consider = (w, r, schedKey, date, src) => {
@@ -251,7 +303,7 @@
   }
 
   const api = { STORAGE_KEY, SCHEMA, PROGRAM_DEFAULTS, SCHEDULE_KEYS, DAY_NAMES, defaults, normalize, buildProgram, bkey, today, addDays, rangeStart, parseDate,
-    findExercise, doneSets, epley, sortedSessions, sessionsWith, prFor, hitTarget, suggest, findSession, ensureSession, ensureEntry, prefillSets,
+    findExercise, doneSets, epley, sortedSessions, sessionsWith, prFor, prSession, isNewSessionPR, groupSets, sessionLine, sessionScore, betterSession, hitTarget, suggest, findSession, ensureSession, ensureEntry, prefillSets,
     sessionMetrics, series, trend, loadLabel, repsLabel, exportData, parseImport, round, fmt, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GymLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

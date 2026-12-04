@@ -38,13 +38,15 @@ async def main():
         names = [(await t.locator('.exn').inner_text()) for t in await page.locator('.ex').all()]
         check('A Legs lists 4 exercises', names == ['Back squat', 'Romanian deadlift', 'Dumbbell Bulgarian split squat', 'Standing calf raise'], names)
         rows = await page.locator('.ex').all_inner_texts()
-        check('rows show target + PR', '3 × 5 @ 205 lb' in rows[0] and 'PR 205 × 5 lb' in rows[0], rows[0])
-        check('DB row shows DBs', '3 × 5 per leg @ 40 lb DBs' in rows[2], rows[2])
+        check('list PR is the starting session line', '3 x 5 @ 205 lb' in rows[0] and 'PR 205' not in rows[0], rows[0])
+        check('DB row shows per-leg DBs on the PR line', '3 x 5 per leg @ 40 lb DBs' in rows[2], rows[2])
+        check('no second PR line under the exercise', rows[0].count('\n') <= 2, rows[0])
         await shot(page, '03-day-list')
         # exercise screen
         await page.click('.ex[data-ex="back-squat"]'); await page.wait_for_selector('#target')
         check('target text', (await txt(page, '#target')) == '3 sets × 5 reps @ 205 lb', await txt(page, '#target'))
-        check('PR for schedule + overall shown', (await txt(page, '#prSched')).startswith('205 × 5') and (await txt(page, '#prAll')).startswith('205 × 5'))
+        check('exercise PR is starting program line', (await txt(page, '#prLine')) == '3 x 5 @ 205 lb', await txt(page, '#prLine'))
+        check('seeded PR labelled starting program', (await txt(page, '#prWhere')) == 'starting program')
         check('3 prefilled set rows', await page.locator('.set').count() == 3)
         check('prefill weight/reps', await page.input_value('.set >> nth=0 >> .w') == '205' and await page.input_value('.set >> nth=0 >> .r') == '5')
         check('first-time suggestion = target', '205' in await txt(page, '#suggest'))
@@ -68,7 +70,13 @@ async def main():
         await page.wait_for_timeout(100); await page.reload(); await page.wait_for_selector('.set')
         check('typed values persist', await page.input_value('.set >> nth=0 >> .w') == '215' and await page.input_value('.set >> nth=0 >> .r') == '6')
         check('new PR banner', await page.locator('#newpr').count() == 1)
-        check('PR updated automatically', (await txt(page, '#prSched')).startswith('215 × 6') and (await txt(page, '#prAll')).startswith('215 × 6'), await txt(page, '#prAll'))
+        check('PR updated to mixed session line', (await txt(page, '#prLine')) == '1 x 6 @ 215 lb & 2 x 5 @ 205 lb', await txt(page, '#prLine'))
+        await shot(page, '11-pr-exercise')
+        await page.click('#back'); await page.wait_for_selector('.ex')
+        rows2 = await page.locator('.ex').all_inner_texts()
+        check('list PR shows mixed session', '1 x 6 @ 215 lb & 2 x 5 @ 205 lb' in rows2[0], rows2[0])
+        await shot(page, '11-pr-list')
+        await page.click('.ex[data-ex="back-squat"]'); await page.wait_for_selector('#prLine')
         # steppers + add / remove set
         await page.click('.set >> nth=1 >> [data-a="w+"]'); check('weight stepper +5', await page.input_value('.set >> nth=1 >> .w') == '210')
         await page.click('.set >> nth=1 >> [data-a="r-"]'); check('reps stepper -1', await page.input_value('.set >> nth=1 >> .r') == '4')
@@ -80,13 +88,28 @@ async def main():
         # Schedule B: separate target + separate PR, overall PR from A
         await page.goto(URL + '#/'); await page.click('.tile.sch-B'); await page.click('.tile.day:has-text("Legs")'); await page.click('.ex[data-ex="back-squat"]'); await page.wait_for_selector('#target')
         check('B target 2 x 10 @ 185', (await txt(page, '#target')) == '2 sets × 10 reps @ 185 lb', await txt(page, '#target'))
-        check('B PR separate (185 x 10), overall shows A best', (await txt(page, '#prSched')).startswith('185 × 10') and (await txt(page, '#prAll')).startswith('215 × 6'), await txt(page, '#prSched') + ' | ' + await txt(page, '#prAll'))
+        check('B PR is this schedule\'s seed line', (await txt(page, '#prLine')) == '2 x 10 @ 185 lb', await txt(page, '#prLine'))
+        overall = await txt(page, '#prAll')
+        check('overall PR shows A\'s best session', '215' in overall and '1 x 6 @ 215 lb' in overall, overall)
         check('B has no done sets from A', await page.locator('.set.done').count() == 0 and await page.locator('.set').count() == 2)
         await page.click('text=Log all sets as shown'); await page.wait_for_selector('#nexttime'); check('B next time = 190', '190' in await txt(page, '#nexttime'), await txt(page, '#nexttime'))
         # DB per-leg exercise
         await page.goto(URL + '#/d/A/Legs'); await page.click('.ex[data-ex="bulgarian-split-squat"]'); await page.wait_for_selector('#target')
         check('per-leg DB target', 'per leg' in await txt(page, '#target') and '40 lb DBs' in await txt(page, '#target'), await txt(page, '#target'))
+        check('per-leg DB PR line', (await txt(page, '#prLine')) == '3 x 5 per leg @ 40 lb DBs', await txt(page, '#prLine'))
         await page.click('.set >> nth=0 >> [data-a="w+"]'); check('DB step 2.5', await page.input_value('.set >> nth=0 >> .w') == '42.5')
+        # Colby's mixed-weight example: 1 x 5 @ 150 lb & 2 x 5 @ 145 lb
+        await page.evaluate("""(() => { const L = __app.logic, S = __app.state;
+          const s = L.ensureSession(S, 'A', 'Torso', L.today(), Date.now());
+          s.entries['bench-press'] = [{ w: 150, r: 5, done: true }, { w: 145, r: 5, done: true }, { w: 145, r: 5, done: true }];
+          __app.save(); })()""")
+        await page.goto(URL + '#/d/A/Torso'); await page.wait_for_selector('.ex')
+        bench = [t for t in await page.locator('.ex').all_inner_texts() if t.startswith('Bench press')][0]
+        check('list mixed PR is 1 x 5 @ 150 lb & 2 x 5 @ 145 lb', '1 x 5 @ 150 lb & 2 x 5 @ 145 lb' in bench, bench)
+        await shot(page, '11-pr-mixed-list')
+        await page.click('.ex[data-ex="bench-press"]'); await page.wait_for_selector('#prLine')
+        check('exercise mixed PR line', (await txt(page, '#prLine')) == '1 x 5 @ 150 lb & 2 x 5 @ 145 lb', await txt(page, '#prLine'))
+        await shot(page, '11-pr-mixed-exercise')
         # finish summary
         await page.goto(URL + '#/d/A/Legs'); await page.click('text=Finish workout'); await page.wait_for_selector('#sumTotal')
         check('summary shows sets logged', 'sets logged' in await txt(page, '#sumTotal'))
@@ -104,7 +127,7 @@ async def main():
         await shot(page, '06-progress')
         await page.click('.prow[data-ex="bench-press"][data-s="A"]'); await page.wait_for_selector('#chart')
         dots = await page.locator('#chart .dot[data-line="A"]').count()
-        check('chart draws a dot per session this month', 1 <= dots <= 6 and dots == await page.locator('#chartTable tbody tr').count(), dots)
+        check('chart draws a dot per session this month', dots >= 6 and dots == await page.locator('#chartTable tbody tr').count(), dots)
         await shot(page, '07-chart-top')
         await page.click('.seg button[data-v="all"]'); await page.wait_for_selector('#chart')
         check('all-time includes old session', await page.locator('#chart .dot[data-line="A"]').count() == dots + 1 or await page.locator('#chart .dot[data-line="A"]').count() >= dots)

@@ -38,6 +38,70 @@ t('PR updates from logged sessions; ties go to more reps; undone sets ignored', 
   const p = L.prFor(S, 'back-squat', null).best; assert.strictEqual(p.weight, 210); assert.strictEqual(p.reps, 6);
   assert.strictEqual(L.prFor(S, 'back-squat', null, S.sessions[1].id).best.reps, 5, 'excludeId works');
 });
+t('session PR: seed from program, grouped line, DBs and per-leg', () => {
+  const S = L.defaults();
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').line, '3 x 5 @ 145 lb');
+  assert.strictEqual(L.prSession(S, 'bench-press', 'B').line, '2 x 10 @ 145 lb');
+  assert.strictEqual(L.prSession(S, 'back-squat', 'A').line, '3 x 5 @ 205 lb');
+  assert.strictEqual(L.prSession(S, 'bulgarian-split-squat', 'A').line, '3 x 5 per leg @ 40 lb DBs');
+  assert.strictEqual(L.prSession(S, 'incline-db-curl', 'B').line, '2 x 10 @ 30 lb DBs');
+  assert.ok(L.prSession(S, 'bench-press', 'A').seeded);
+});
+t('session PR: mixed weights group heaviest first as "1 x 5 @ 150 lb & 2 x 5 @ 145 lb"', () => {
+  const S = L.defaults();
+  sess(S, 'A', 'Torso', '2026-12-04', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
+  const p = L.prSession(S, 'bench-press', 'A');
+  assert.strictEqual(p.line, '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
+  assert.strictEqual(p.seeded, false);
+  assert.strictEqual(p.top, 150);
+  assert.strictEqual(p.volume, 150*5 + 145*5 + 145*5);
+  // B is unchanged (still the starting program)
+  assert.strictEqual(L.prSession(S, 'bench-press', 'B').line, '2 x 10 @ 145 lb');
+  assert.ok(L.prSession(S, 'bench-press', 'B').seeded);
+  // overall uses the best session across schedules
+  assert.strictEqual(L.prSession(S, 'bench-press', null).line, '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
+  // undone sets are ignored
+  const S2 = L.defaults();
+  sess(S2, 'A', 'Torso', '2026-12-04', 'bench-press', [[160, 5, false], [145, 5], [145, 5], [145, 5]]);
+  assert.strictEqual(L.prSession(S2, 'bench-press', 'A').line, '3 x 5 @ 145 lb');
+  assert.strictEqual(L.prSession(S2, 'bench-press', 'A').seeded, false);
+});
+t('session PR: best session is heaviest top set, then volume, then most recent', () => {
+  const S = L.defaults();
+  sess(S, 'A', 'Torso', '2026-12-01', 'bench-press', [[145, 5], [145, 5], [145, 5]], 1);
+  sess(S, 'A', 'Torso', '2026-12-08', 'bench-press', [[150, 5], [145, 5], [145, 5]], 2);
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').line, '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-08');
+  // same top, higher volume wins
+  sess(S, 'A', 'Torso', '2026-12-12', 'bench-press', [[150, 5], [150, 5], [145, 5]], 3);
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').line, '2 x 5 @ 150 lb & 1 x 5 @ 145 lb');
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-12');
+  // same top and volume: most recent wins
+  sess(S, 'A', 'Torso', '2026-12-15', 'bench-press', [[150, 5], [150, 5], [145, 5]], 4);
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-15');
+  // a later lighter session does not replace it
+  sess(S, 'A', 'Torso', '2026-12-20', 'bench-press', [[145, 5], [145, 5], [145, 5]], 5);
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-15');
+  // groups of different reps at the same weight stay separate, more reps first when weight ties
+  const S2 = L.defaults();
+  sess(S2, 'A', 'Legs', '2026-12-04', 'back-squat', [[205, 6], [205, 5], [205, 5]]);
+  assert.strictEqual(L.prSession(S2, 'back-squat', 'A').line, '1 x 6 @ 205 lb & 2 x 5 @ 205 lb');
+});
+t('isNewSessionPR: equal to seed is not a PR; heavier top or more volume is', () => {
+  const S = L.defaults();
+  const seed = [[145, 5], [145, 5], [145, 5]];
+  assert.ok(!L.isNewSessionPR(S, 'bench-press', 'A', seed.map(([w, r]) => ({ w, r, done: true }))));
+  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', [[150, 5], [145, 5], [145, 5]].map(([w, r]) => ({ w, r, done: true }))));
+  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', [[145, 5], [145, 5], [145, 6]].map(([w, r]) => ({ w, r, done: true }))));
+  sess(S, 'A', 'Torso', '2026-12-04', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
+  const first = S.sessions[0].id;
+  const same = [[150, 5], [145, 5], [145, 5]].map(([w, r]) => ({ w, r, done: true }));
+  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', same, first), 'first session above seed is a PR');
+  sess(S, 'A', 'Torso', '2026-12-08', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
+  const second = S.sessions[1].id;
+  assert.ok(!L.isNewSessionPR(S, 'bench-press', 'A', same, second), 'matching the existing PR is not new');
+  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', [[150, 5], [150, 5], [145, 5]].map(([w, r]) => ({ w, r, done: true })), second));
+});
 t('epley e1RM', () => { assert.strictEqual(L.epley(200, 1), 200); assert.ok(Math.abs(L.epley(200, 5) - 233.33) < 0.01); assert.strictEqual(L.epley(100, 0), 0); });
 t('progression: all sets hit -> +5 (barbell) / +2.5 (DB, arms)', () => {
   const S = L.defaults();

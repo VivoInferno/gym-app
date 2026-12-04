@@ -1,7 +1,7 @@
 /* Gym tracker UI. Static, client-only. State lives in localStorage under a fixed key (logic.js: STORAGE_KEY). */
 (function () {
   'use strict';
-  const APP_VERSION = 'v1.0';
+  const APP_VERSION = 'v1.1';
   const L = window.GymLogic;
   const $view = document.getElementById('view'), $title = document.getElementById('title'), $back = document.getElementById('back'), $toast = document.getElementById('toast');
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -103,10 +103,10 @@
   function viewDay(s, d) {
     if (!S.program[s] || !S.program[s].days[d]) return viewHome();
     const rows = dayExercises(s, d).map(e => {
-      const done = sessionDoneCount(s, d, e.id), pr = L.prFor(S, e.id, null);
+      const done = sessionDoneCount(s, d, e.id), pr = L.prSession(S, e.id, s);
       const st = done >= e.sets ? '<span class="pill ok">✓ ' + done + '/' + e.sets + '</span>' : done ? '<span class="pill">' + done + '/' + e.sets + '</span>' : '';
       return `<a class="ex" href="#/e/${s}/${d}/${e.id}" data-ex="${e.id}"><div><div class="exn">${esc(e.name)}</div>
-        <div class="sub">${e.sets} × ${L.repsLabel(e)} @ ${L.loadLabel(e)}</div><div class="sub dim">PR ${prText(pr && pr.best)} lb</div></div>${st}<span class="chev">›</span></a>`;
+        <div class="sub prline">${esc(pr ? pr.line : '')}</div></div>${st}<span class="chev">›</span></a>`;
     }).join('');
     return { title: d + ' · ' + schedName(s), back: '#/s/' + s, tab: 'train', html: `
       <div class="datebar"><label>Date <input type="date" id="workDate" value="${workDate}" max="${L.today()}"></label></div>
@@ -126,21 +126,20 @@
     const e = S.program[s] && S.program[s].days[d] && S.program[s].days[d].find(x => x.id === exId);
     if (!e) return viewHome();
     const sess = L.findSession(S, s, d, workDate), exclude = sess && sess.id;
-    const prS = L.prFor(S, e.id, s), prAll = L.prFor(S, e.id, null);
-    const prBefore = L.prFor(S, e.id, null, exclude);
+    const prS = L.prSession(S, e.id, s), prAll = L.prSession(S, e.id, null);
     const sets = viewSets(s, d, e.id);
-    const newPR = L.doneSets(sets).some(x => !prBefore || x.w > prBefore.best.weight || (x.w === prBefore.best.weight && x.r > prBefore.best.reps));
+    const newPR = L.isNewSessionPR(S, e.id, s, sess && sess.entries[e.id], exclude);
     const sg = L.suggest(S, s, e.id, exclude), sgNext = L.suggest(S, s, e.id);
     const showNext = sess && L.doneSets(sess.entries[e.id]).length && sgNext;
-    const other = s === 'A' ? 'B' : 'A', prOther = L.prFor(S, e.id, other);
+    const other = s === 'A' ? 'B' : 'A', prOther = L.prSession(S, e.id, other);
+    const prWhereLine = pr => !pr ? '' : pr.seeded ? 'starting program' : niceDate(pr.date) + ' · ' + pr.schedule;
+    const showOverall = prAll && (!prS || prAll.line !== prS.line || (prAll.schedule && prAll.schedule !== s && !prAll.seeded));
     return { title: e.name, back: `#/d/${s}/${d}`, tab: 'train', html: `
       <div class="chips"><span class="chip">${s} · ${esc(schedName(s))}</span><span class="chip">${d}</span><span class="chip">${niceDate(workDate)}</span></div>
-      <div class="card target"><div class="k">Target</div><div class="big" id="target">${e.sets} sets × ${L.repsLabel(e)} reps @ ${L.loadLabel(e)}</div>${e.perLeg ? '<div class="sub">reps are per leg</div>' : ''}</div>
-      <div class="prs">
-        <div class="card pr"><div class="k">PR · ${s} ${esc(schedName(s))}</div><div class="big" id="prSched">${prText(prS && prS.best)} <small>lb</small></div><div class="sub">${prS ? prWhere(prS.best) : ''}</div></div>
-        <div class="card pr"><div class="k">PR · overall</div><div class="big" id="prAll">${prText(prAll && prAll.best)} <small>lb</small></div><div class="sub">${prAll ? prWhere(prAll.best) : ''}</div></div>
-      </div>
-      <div class="sub pad">Best est. 1RM ${prAll ? fmt(Math.round(prAll.bestE1rm.e1rm)) : '—'} lb${prOther ? ' · ' + other + ' PR ' + prText(prOther.best) + ' lb' : ''}</div>
+      <div class="card pr hero"><div class="k">PR · ${s} ${esc(schedName(s))}</div><div class="big" id="prLine">${esc(prS ? prS.line : '—')}</div><div class="sub" id="prWhere">${prS ? prWhereLine(prS) : ''}</div></div>
+      ${showOverall ? `<div class="sub pad" id="prAll">Overall: ${esc(prAll.line)}${prAll.seeded ? '' : ' · ' + prWhereLine(prAll)}</div>` : '<div id="prAll" hidden></div>'}
+      <div class="card target"><div class="k">Target today</div><div class="big" id="target">${e.sets} sets × ${L.repsLabel(e)} reps @ ${L.loadLabel(e)}</div>${e.perLeg ? '<div class="sub">reps are per leg</div>' : ''}</div>
+      <div class="sub pad">Best est. 1RM ${(() => { const p = L.prFor(S, e.id, s); return p ? fmt(Math.round(p.bestE1rm.e1rm)) : '—'; })()} lb${prOther && prOther.line !== (prS && prS.line) ? ' · ' + other + ': ' + esc(prOther.line) : ''}</div>
       ${newPR ? '<div class="banner pr" id="newpr">🏆 New PR today</div>' : ''}
       <div class="banner sg ${sg.type}" id="suggest"><b>Suggested today: ${fmt(sg.weight)} lb${e.db ? ' each' : ''}</b><div class="sub">${esc(sg.text)}</div></div>
       ${showNext ? `<div class="banner nx" id="nexttime"><b>Next time: ${fmt(sgNext.weight)} lb${e.db ? ' each' : ''}</b><div class="sub">${esc(sgNext.text)}</div></div>` : ''}
@@ -238,7 +237,7 @@
       ${chipRow({ A: 'A Strength', B: 'B Hypertrophy', both: 'Both' }, which, 'which')}${chipRow(METRICS, metric, 'metric')}${chipRow(RANGES, range, 'range')}
       <div class="card chartcard">${chartSvg(lines, metric)}<div class="legend">${legend}</div></div>
       <div class="sub pad" id="trendTxt">${trTxt ? 'Change in range → ' + trTxt : 'Log at least two sessions to see a trend.'}</div>
-      <div class="sub pad">PR overall: ${prText(prAll && prAll.best)} lb · est. 1RM ${prAll ? fmt(Math.round(prAll.bestE1rm.e1rm)) : '—'} lb</div>
+      <div class="sub pad" id="chartPR">PR: ${esc((L.prSession(S, exId, which === 'both' ? null : which) || {}).line || '—')} · est. 1RM ${prAll ? fmt(Math.round(prAll.bestE1rm.e1rm)) : '—'} lb</div>
       ${tbl ? `<table class="tbl" id="chartTable"><thead><tr><th>Date</th><th></th><th>Top</th><th>1RM</th><th>Volume</th></tr></thead><tbody>${tbl}</tbody></table>` : ''}` };
   }
 

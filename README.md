@@ -7,10 +7,10 @@ Works as an iPhone Home Screen app and in any desktop browser (including Windows
 
 ## What it does
 - Tap a schedule (**A Strength** 3×5, **B Hypertrophy** 2×10), then a day (**Legs / Torso / Arms**).
-- The day's exercises show target weight × sets × reps and your PR.
+- The day's exercises show your PR as a session line (e.g. "3 x 5 @ 145 lb", or "1 x 5 @ 150 lb & 2 x 5 @ 145 lb" when sets differ). Until you log a session, that line is the starting program.
 - Tap an exercise: PRs (this schedule and overall), target, a progression suggestion, and one row per set pre-filled with the target. Tap **Log all sets as shown**, or adjust weight/reps with the steppers or by typing, and tick each set.
 - Progression rule: when every set hits the target reps at the target weight, next time is +5 lb (+2.5 lb on dumbbell and arm/isolation work). Step sizes are editable per exercise.
-- PRs start from the starting weights (baseline) and update automatically from logged sets. PR = heaviest weight completed (ties: more reps); est. 1RM (Epley) is shown too.
+- The PR is the best session for that schedule: heaviest top set, then highest volume, then most recent. It starts from the program (e.g. 3 x 5 @ 145 lb) and updates from logged working sets. Est. 1RM (Epley) is shown on the exercise screen.
 - **Progress** tab: per exercise graph of top weight, est. 1RM or volume over time, for this month / 3 months / all time, per schedule or both. The overview shows an overload check (first vs latest session in the range) for every exercise.
 - History (with delete), Export / Import (JSON), edit targets in-app, restore default targets.
 
