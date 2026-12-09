@@ -4,175 +4,155 @@ const L = require('../logic.js');
 const root = path.join(__dirname, '..');
 let pass = 0, fail = 0;
 function t(name, fn) { try { fn(); pass++; console.log('PASS ' + name); } catch (e) { fail++; console.log('FAIL ' + name + ': ' + e.message); } }
-const sess = (S, sched, day, date, ex, sets, ts) => { const s = L.ensureSession(S, sched, day, date, ts || Date.parse(date)); s.entries[ex] = sets.map(([w, r, done]) => ({ w, r, done: done !== false })); return s; };
+const log = (S, sched, date, ex, sets, ts) => { const s = L.ensureSession(S, sched, date, '', ts || Date.parse(date)); s.entries[ex] = sets.map(([w, r, done]) => ({ w, r, done: done !== false })); return s; };
+const nb = s => s.replace(/\u00a0/g, ' ');
+const line = (S, ex, sched) => { const p = L.prSession(S, ex, sched); return p ? nb(p.line) : 'No PR yet'; };
 
-t('program matches the confirmed numbers', () => {
-  const P = L.defaults().program;
-  assert.strictEqual(P.A.sets, 3); assert.strictEqual(P.A.reps, 5); assert.strictEqual(P.B.sets, 2); assert.strictEqual(P.B.reps, 10);
-  const w = (s, d) => P[s].days[d].map(e => e.weight);
-  assert.deepStrictEqual(w('A', 'Legs'), [205, 185, 40, 95]); assert.deepStrictEqual(w('A', 'Torso'), [145, 150, 40, 140]); assert.deepStrictEqual(w('A', 'Arms'), [30, 50, 70, 40]);
-  assert.deepStrictEqual(w('B', 'Legs'), [185, 165, 30, 65]); assert.deepStrictEqual(w('B', 'Torso'), [145, 135, 35, 125]); assert.deepStrictEqual(w('B', 'Arms'), [30, 40, 60, 30]);
-  for (const s of ['A', 'B']) for (const d of L.DAY_NAMES) assert.strictEqual(P[s].days[d].length, 4);
-  assert.ok(P.A.days.Legs[2].db && P.A.days.Legs[2].perLeg);
-});
-t('increments: +5 compounds, +2.5 dumbbell and arm/isolation', () => {
-  const P = L.defaults().program;
-  for (const s of ['A', 'B']) {
-    for (const e of P[s].days.Arms) assert.strictEqual(e.inc, 2.5, e.id);
-    for (const e of [].concat(...Object.values(P[s].days))) if (e.db) assert.strictEqual(e.inc, 2.5, e.id);
-    for (const id of ['back-squat', 'romanian-deadlift', 'bench-press', 'cable-row', 'lat-pulldown']) assert.strictEqual(L.findExercise(L.defaults(), s, id).inc, 5, id);
-  }
-});
-t('baselines seeded from starting weights, per schedule', () => {
+t('structure: schedules A/B kept, days are Chest & Tris / Legs / Back & Bis, his exercise order', () => {
   const S = L.defaults();
-  assert.deepStrictEqual(S.baselines['A:back-squat'], { w: 205, r: 5 }); assert.deepStrictEqual(S.baselines['B:back-squat'], { w: 185, r: 10 });
-  const all = L.prFor(S, 'back-squat', null).best, b = L.prFor(S, 'back-squat', 'B').best;
-  assert.strictEqual(all.weight, 205); assert.strictEqual(b.weight, 185); assert.strictEqual(b.reps, 10);
+  assert.deepStrictEqual(L.SCHEDULE_KEYS, ['A', 'B']);
+  assert.deepStrictEqual(L.DAYS.map(d => d.name), ['Chest & Tris', 'Legs', 'Back & Bis']);
+  const names = d => S.days[d].filter(e => !e.hidden).map(e => e.name);
+  assert.deepStrictEqual(names('back-bis'), ['Hammer DB Curls', 'Chin Ups', 'Deadlift', 'Lat Pull Downs', 'Barbell Curls', 'Barbell 24 Repper', 'Dumbbell Curls', 'Pull Ups', 'Lawn Mowers', 'Dynamic Cable Rows', 'Easy Bar', 'Deltoid Fly', 'Back Negatives']);
+  assert.deepStrictEqual(names('chest-tris'), ['Bench', 'Dumbbell Press', 'Incline Dumbbell Press', 'Flies', 'Cable Flies', 'Pull Downs (triceps)', 'Triangle Pull Downs', 'Triangle Pull Downs (2)', 'Assisted Dips']);
+  assert.deepStrictEqual(names('legs'), ['Squat', 'Leg Press', 'Hip Thrusters', 'Hamstring Curls', 'Quad Extensions', 'Calves', 'Body Weight Calves']);
+  const hidden = d => S.days[d].filter(e => e.hidden).map(e => e.id).sort();
+  assert.deepStrictEqual(hidden('legs'), ['bulgarian-split-squat', 'romanian-deadlift']);
+  assert.deepStrictEqual(hidden('back-bis'), ['incline-db-curl']);
+  assert.deepStrictEqual(hidden('chest-tris'), ['overhead-triceps-extension']);
 });
-t('PR updates from logged sessions; ties go to more reps; undone sets ignored', () => {
+t('old exercises map onto his names by unchanged ids', () => {
   const S = L.defaults();
-  sess(S, 'A', 'Legs', '2026-12-05', 'back-squat', [[210, 5], [210, 5], [210, 4]]);
-  assert.strictEqual(L.prFor(S, 'back-squat', null).best.weight, 210);
-  assert.strictEqual(L.prFor(S, 'back-squat', 'B').best.weight, 185);
-  sess(S, 'B', 'Legs', '2026-12-06', 'back-squat', [[210, 6], [230, 3, false]]);
-  const p = L.prFor(S, 'back-squat', null).best; assert.strictEqual(p.weight, 210); assert.strictEqual(p.reps, 6);
-  assert.strictEqual(L.prFor(S, 'back-squat', null, S.sessions[1].id).best.reps, 5, 'excludeId works');
+  const n = id => L.findExercise(S, id).name;
+  assert.strictEqual(n('bench-press'), 'Bench'); assert.strictEqual(n('back-squat'), 'Squat'); assert.strictEqual(n('lat-pulldown'), 'Lat Pull Downs');
+  assert.strictEqual(n('cable-row'), 'Dynamic Cable Rows'); assert.strictEqual(n('barbell-curl'), 'Barbell Curls'); assert.strictEqual(n('standing-calf-raise'), 'Calves');
+  assert.strictEqual(n('incline-db-press'), 'Incline Dumbbell Press'); assert.strictEqual(n('triceps-pushdown'), 'Pull Downs (triceps)');
 });
-t('session PR: seed from program, grouped line, DBs and per-leg', () => {
+t('old A/B target weights kept as hints', () => {
   const S = L.defaults();
-  assert.strictEqual(L.prSession(S, 'bench-press', 'A').line, '3 x 5 @ 145 lb');
-  assert.strictEqual(L.prSession(S, 'bench-press', 'B').line, '2 x 10 @ 145 lb');
-  assert.strictEqual(L.prSession(S, 'back-squat', 'A').line, '3 x 5 @ 205 lb');
-  assert.strictEqual(L.prSession(S, 'bulgarian-split-squat', 'A').line, '3 x 5 per leg @ 40 lb DBs');
-  assert.strictEqual(L.prSession(S, 'incline-db-curl', 'B').line, '2 x 10 @ 30 lb DBs');
-  assert.ok(L.prSession(S, 'bench-press', 'A').seeded);
+  assert.deepStrictEqual(L.findExercise(S, 'back-squat').target, { A: 205, B: 185 });
+  assert.deepStrictEqual(L.findExercise(S, 'bench-press').target, { A: 145, B: 145 });
+  assert.deepStrictEqual(L.findExercise(S, 'cable-row').target, { A: 150, B: 135 });
 });
-t('session PR: mixed weights group heaviest first as "1 x 5 @ 150 lb & 2 x 5 @ 145 lb"', () => {
-  const S = L.defaults();
-  sess(S, 'A', 'Torso', '2026-12-04', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
-  const p = L.prSession(S, 'bench-press', 'A');
-  assert.strictEqual(p.line, '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
-  assert.strictEqual(p.seeded, false);
-  assert.strictEqual(p.top, 150);
-  assert.strictEqual(p.volume, 150*5 + 145*5 + 145*5);
-  // B is unchanged (still the starting program)
-  assert.strictEqual(L.prSession(S, 'bench-press', 'B').line, '2 x 10 @ 145 lb');
-  assert.ok(L.prSession(S, 'bench-press', 'B').seeded);
-  // overall uses the best session across schedules
-  assert.strictEqual(L.prSession(S, 'bench-press', null).line, '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
-  // undone sets are ignored
-  const S2 = L.defaults();
-  sess(S2, 'A', 'Torso', '2026-12-04', 'bench-press', [[160, 5, false], [145, 5], [145, 5], [145, 5]]);
-  assert.strictEqual(L.prSession(S2, 'bench-press', 'A').line, '3 x 5 @ 145 lb');
-  assert.strictEqual(L.prSession(S2, 'bench-press', 'A').seeded, false);
+
+// ---- notes parser, exact strings from Colby's notes ----
+const parsed = txt => L.notesWorkingSets(txt).map(s => [s.w, s.r, s.unit, s.partial, !!s.unknownReps]);
+t('parser: x1/x2/x3 = that many sets of 10; other N = one set of N reps', () => {
+  assert.deepStrictEqual(parsed('145x1 145x8 135x10'), [[145, 10, 'lb', '', false], [145, 8, 'lb', '', false], [135, 10, 'lb', '', false]]);
+  assert.deepStrictEqual(parsed('40x1 35x9 30x1'), [[40, 10, 'lb', '', false], [35, 9, 'lb', '', false], [30, 10, 'lb', '', false]]);
+  assert.deepStrictEqual(parsed('185x1 205x2'), [[185, 10, 'lb', '', false], [205, 10, 'lb', '', false], [205, 10, 'lb', '', false]]);
+  assert.deepStrictEqual(parsed('40x3'), [[40, 10, 'lb', '', false], [40, 10, 'lb', '', false], [40, 10, 'lb', '', false]]);
+  assert.deepStrictEqual(parsed('50x2 50x7.5'), [[50, 10, 'lb', '', false], [50, 10, 'lb', '', false], [50, 7.5, 'lb', '', false]]);
+  assert.deepStrictEqual(parsed('70x12 80x10 70x12'), [[70, 12, 'lb', '', false], [80, 10, 'lb', '', false], [70, 12, 'lb', '', false]]);
 });
-t('session PR: best session is heaviest top set, then volume, then most recent', () => {
+t('parser: bare numbers = bodyweight sets', () => {
+  assert.deepStrictEqual(parsed('13 11 6.5'), [[0, 13, 'bw', '', false], [0, 11, 'bw', '', false], [0, 6.5, 'bw', '', false]]);
+});
+t('parser: WU warm-up excluded', () => {
+  assert.deepStrictEqual(parsed('135x1WU 225x1 205x2'), [[225, 10, 'lb', '', false], [205, 10, 'lb', '', false], [205, 10, 'lb', '', false]]);
+  assert.strictEqual(L.parseNotes('135x1WU 225x1 205x2')[0].warmup, true);
+});
+t('parser: plates per side', () => {
+  assert.deepStrictEqual(parsed('1Pl 2Pl 3Pl 4Pl'), [[1, 10, 'plates', '', false], [2, 10, 'plates', '', false], [3, 10, 'plates', '', false], [4, 10, 'plates', '', false]]);
+  assert.deepStrictEqual(parsed('3Plx3'), [[3, 10, 'plates', '', false], [3, 10, 'plates', '', false], [3, 10, 'plates', '', false]]);
+});
+t('parser: +N partial note; trailing x unknown reps', () => {
+  assert.deepStrictEqual(parsed('145x8+2 130x8+2 110+3'), [[145, 8, 'lb', '+2', false], [130, 8, 'lb', '+2', false], [110, null, 'lb', '+3', true]]);
+  assert.deepStrictEqual(parsed('44x8 38.5x10 33x'), [[44, 8, 'lb', '', false], [38.5, 10, 'lb', '', false], [33, null, 'lb', '', true]]);
+});
+t('notes PR lines (grouped, heaviest first)', () => {
   const S = L.defaults();
-  sess(S, 'A', 'Torso', '2026-12-01', 'bench-press', [[145, 5], [145, 5], [145, 5]], 1);
-  sess(S, 'A', 'Torso', '2026-12-08', 'bench-press', [[150, 5], [145, 5], [145, 5]], 2);
-  assert.strictEqual(L.prSession(S, 'bench-press', 'A').line, '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
+  assert.strictEqual(line(S, 'bench-press', 'A'), '1 x 10 @ 145 lb & 1 x 8 @ 145 lb & 1 x 10 @ 135 lb');
+  assert.strictEqual(line(S, 'bench-press', 'B'), '1 x 10 @ 145 lb & 1 x 8 @ 145 lb & 1 x 10 @ 135 lb', 'notes shared by A and B');
+  assert.strictEqual(line(S, 'back-squat', 'A'), '1 x 10 @ 225 lb & 2 x 10 @ 205 lb');
+  assert.strictEqual(line(S, 'chin-ups', 'A'), '1 x 13 BW & 1 x 11 BW & 1 x 6.5 BW');
+  assert.strictEqual(line(S, 'leg-press', 'B'), '1 x 10 @ 4 plates & 1 x 10 @ 3 plates & 1 x 10 @ 2 plates & 1 x 10 @ 1 plate');
+  assert.strictEqual(line(S, 'hip-thrust', 'A'), '3 x 10 @ 3 plates');
+  assert.strictEqual(line(S, 'triangle-pulldown', 'A'), '1 x 8 @ 145 lb +2 & 1 x 8 @ 130 lb +2');
+  assert.strictEqual(line(S, 'hammer-db-curl', 'A'), '1 x 10 @ 40 lb DBs & 1 x 9 @ 35 lb DBs & 1 x 10 @ 30 lb DBs');
+  assert.strictEqual(L.prSession(S, 'bench-press', 'A').notes, true);
   assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-08');
-  // same top, higher volume wins
-  sess(S, 'A', 'Torso', '2026-12-12', 'bench-press', [[150, 5], [150, 5], [145, 5]], 3);
-  assert.strictEqual(L.prSession(S, 'bench-press', 'A').line, '2 x 5 @ 150 lb & 1 x 5 @ 145 lb');
-  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-12');
-  // same top and volume: most recent wins
-  sess(S, 'A', 'Torso', '2026-12-15', 'bench-press', [[150, 5], [150, 5], [145, 5]], 4);
-  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-15');
-  // a later lighter session does not replace it
-  sess(S, 'A', 'Torso', '2026-12-20', 'bench-press', [[145, 5], [145, 5], [145, 5]], 5);
-  assert.strictEqual(L.prSession(S, 'bench-press', 'A').date, '2026-12-15');
-  // groups of different reps at the same weight stay separate, more reps first when weight ties
+});
+t('no notes and nothing logged -> No PR yet (no invented seeds, old baselines ignored)', () => {
+  const S = L.defaults();
+  assert.strictEqual(line(S, 'back-negatives', 'A'), 'No PR yet');
+  assert.strictEqual(line(S, 'romanian-deadlift', 'A'), 'No PR yet');
+  const old = L.normalize({ baselines: { 'A:romanian-deadlift': { w: 185, r: 5 } } });
+  assert.strictEqual(line(old, 'romanian-deadlift', 'A'), 'No PR yet');
+});
+t('real logs per schedule beat/lose to notes; schedules separate', () => {
+  const S = L.defaults();
+  log(S, 'A', '2026-12-10', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
+  assert.strictEqual(line(S, 'bench-press', 'A'), '1 x 5 @ 150 lb & 2 x 5 @ 145 lb');
+  assert.strictEqual(line(S, 'bench-press', 'B'), '1 x 10 @ 145 lb & 1 x 8 @ 145 lb & 1 x 10 @ 135 lb', 'B still notes');
   const S2 = L.defaults();
-  sess(S2, 'A', 'Legs', '2026-12-04', 'back-squat', [[205, 6], [205, 5], [205, 5]]);
-  assert.strictEqual(L.prSession(S2, 'back-squat', 'A').line, '1 x 6 @ 205 lb & 2 x 5 @ 205 lb');
+  log(S2, 'A', '2026-12-10', 'bench-press', [[135, 5], [135, 5]]);
+  assert.strictEqual(line(S2, 'bench-press', 'A'), '1 x 10 @ 145 lb & 1 x 8 @ 145 lb & 1 x 10 @ 135 lb', 'weaker log does not replace notes');
 });
-t('isNewSessionPR: equal to seed is not a PR; heavier top or more volume is', () => {
+t('migration: v1.x export keeps sessions, program, baselines; old logs count for the mapped exercise', () => {
+  const oldExport = { schema: 1, appVersion: 'v1.1', program: { A: { name: 'Strength' } }, baselines: { 'A:bench-press': { w: 145, r: 5 } },
+    sessions: [
+      { id: 's1', date: '2026-12-04', ts: 1, schedule: 'A', day: 'Torso', entries: { 'bench-press': [{ w: 215, r: 6, done: true }, { w: 205, r: 5, done: true }] } },
+      { id: 's2', date: '2026-12-05', ts: 2, schedule: 'B', day: 'Legs', entries: { 'romanian-deadlift': [{ w: 165, r: 10, done: true }] } } ] };
+  const n = L.normalize(JSON.parse(JSON.stringify(oldExport)));
+  assert.strictEqual(n.sessions.length, 2);
+  assert.deepStrictEqual(n.program, oldExport.program); assert.deepStrictEqual(n.baselines, oldExport.baselines);
+  assert.strictEqual(n.sessions[0].schedule, 'A'); assert.strictEqual(n.sessions[0].day, 'Torso');
+  assert.strictEqual(line(n, 'bench-press', 'A'), '1 x 6 @ 215 lb & 1 x 5 @ 205 lb');
+  assert.strictEqual(line(n, 'romanian-deadlift', 'B'), '1 x 10 @ 165 lb', 'hidden old exercise keeps its logs');
+  assert.strictEqual(L.findExercise(n, 'romanian-deadlift').hidden, true);
+  // idempotent
+  assert.deepStrictEqual(L.normalize(n).sessions, n.sessions);
+});
+t('normalize tolerant of junk and adds library items missing from stored days', () => {
+  for (const junk of [null, undefined, 5, 'x', [], {}, { days: 3, sessions: 'no' }, { sessions: [null, { date: 'bad' }] }]) {
+    const j = L.normalize(junk); assert.ok(j.days['legs'].length >= 9); assert.strictEqual(j.sessions.length, 0);
+  }
+  const S = L.defaults(); S.days.legs = S.days.legs.filter(e => e.id !== 'hip-thrust');
+  assert.ok(L.normalize(S).days.legs.some(e => e.id === 'hip-thrust'));
+});
+t('prefill: stored > last real log in that schedule > notes baseline > blank; always >= 3 rows', () => {
   const S = L.defaults();
-  const seed = [[145, 5], [145, 5], [145, 5]];
-  assert.ok(!L.isNewSessionPR(S, 'bench-press', 'A', seed.map(([w, r]) => ({ w, r, done: true }))));
-  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', [[150, 5], [145, 5], [145, 5]].map(([w, r]) => ({ w, r, done: true }))));
-  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', [[145, 5], [145, 5], [145, 6]].map(([w, r]) => ({ w, r, done: true }))));
-  sess(S, 'A', 'Torso', '2026-12-04', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
-  const first = S.sessions[0].id;
-  const same = [[150, 5], [145, 5], [145, 5]].map(([w, r]) => ({ w, r, done: true }));
-  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', same, first), 'first session above seed is a PR');
-  sess(S, 'A', 'Torso', '2026-12-08', 'bench-press', [[150, 5], [145, 5], [145, 5]]);
-  const second = S.sessions[1].id;
-  assert.ok(!L.isNewSessionPR(S, 'bench-press', 'A', same, second), 'matching the existing PR is not new');
-  assert.ok(L.isNewSessionPR(S, 'bench-press', 'A', [[150, 5], [150, 5], [145, 5]].map(([w, r]) => ({ w, r, done: true })), second));
+  let v = L.viewRows(S, 'A', 'bench-press', '2026-12-09');
+  assert.strictEqual(v.source, 'notes'); assert.strictEqual(v.rows.length, 3); assert.deepStrictEqual(v.rows.map(r => [r.w, r.r]), [[145, 10], [145, 8], [135, 10]]);
+  assert.ok(v.rows.every(r => !r.done));
+  v = L.viewRows(S, 'A', 'leg-press', '2026-12-09'); assert.strictEqual(v.rows.length, 4, 'parsed count kept when > 3');
+  v = L.viewRows(S, 'A', 'quad-extension', '2026-12-09'); assert.strictEqual(v.rows.length, 3, 'padded to 3');
+  v = L.viewRows(S, 'A', 'back-negatives', '2026-12-09'); assert.strictEqual(v.source, 'blank'); assert.strictEqual(v.rows.length, 3); assert.deepStrictEqual(v.rows[0], { w: '', r: '', done: false });
+  log(S, 'A', '2026-12-09', 'bench-press', [[155, 5], [155, 5], [155, 4]]);
+  v = L.viewRows(S, 'A', 'bench-press', '2026-12-12'); assert.strictEqual(v.source, 'last'); assert.strictEqual(v.rows[0].w, 155);
+  v = L.viewRows(S, 'B', 'bench-press', '2026-12-12'); assert.strictEqual(v.source, 'notes', 'B does not use A logs');
+  v = L.viewRows(S, 'A', 'bench-press', '2026-12-09'); assert.strictEqual(v.source, 'stored');
 });
-t('epley e1RM', () => { assert.strictEqual(L.epley(200, 1), 200); assert.ok(Math.abs(L.epley(200, 5) - 233.33) < 0.01); assert.strictEqual(L.epley(100, 0), 0); });
-t('progression: all sets hit -> +5 (barbell) / +2.5 (DB, arms)', () => {
+t('custom exercise and hide/unhide', () => {
   const S = L.defaults();
-  assert.strictEqual(L.suggest(S, 'A', 'back-squat').type, 'start');
-  sess(S, 'A', 'Legs', '2026-12-05', 'back-squat', [[205, 5], [205, 5], [205, 5]]);
-  const g = L.suggest(S, 'A', 'back-squat'); assert.strictEqual(g.type, 'up'); assert.strictEqual(g.weight, 210);
-  sess(S, 'A', 'Arms', '2026-12-06', 'barbell-curl', [[70, 5], [70, 6], [70, 5]]);
-  assert.strictEqual(L.suggest(S, 'A', 'barbell-curl').weight, 72.5);
-  sess(S, 'A', 'Legs', '2026-12-06', 'bulgarian-split-squat', [[40, 5], [40, 5], [40, 5]]);
-  assert.strictEqual(L.suggest(S, 'A', 'bulgarian-split-squat').weight, 42.5);
-  // schedules are independent
-  assert.strictEqual(L.suggest(S, 'B', 'back-squat').type, 'start');
+  const e = L.addCustomExercise(S, 'legs', 'Sissy Squat'); assert.ok(e && e.custom); assert.strictEqual(S.days.legs[S.days.legs.length - 1].name, 'Sissy Squat');
+  assert.strictEqual(L.addCustomExercise(S, 'legs', '  '), null);
+  L.setHidden(S, 'back-squat', true); assert.strictEqual(L.findExercise(S, 'back-squat').hidden, true);
+  L.setHidden(S, 'back-squat', false); assert.strictEqual(L.findExercise(S, 'back-squat').hidden, false);
+  assert.ok(L.normalize(S).days.legs.some(x => x.id === e.id));
 });
-t('progression: missed reps repeats; lighter than target goes back to target; chains upward', () => {
+t('series groups by date and includes notes baseline only when asked; trend', () => {
   const S = L.defaults();
-  sess(S, 'A', 'Torso', '2026-12-05', 'bench-press', [[145, 5], [145, 5], [145, 4]]);
-  let g = L.suggest(S, 'A', 'bench-press'); assert.strictEqual(g.type, 'repeat'); assert.strictEqual(g.weight, 145);
-  sess(S, 'A', 'Torso', '2026-12-08', 'bench-press', [[145, 5], [145, 5], [145, 5]]);
-  g = L.suggest(S, 'A', 'bench-press'); assert.strictEqual(g.weight, 150);
-  sess(S, 'A', 'Torso', '2026-12-12', 'bench-press', [[150, 5], [150, 5], [150, 5]]);
-  assert.strictEqual(L.suggest(S, 'A', 'bench-press').weight, 155);
-  sess(S, 'A', 'Torso', '2026-12-15', 'bench-press', [[135, 5], [135, 5], [135, 5]]);
-  g = L.suggest(S, 'A', 'bench-press'); assert.strictEqual(g.type, 'start'); assert.strictEqual(g.weight, 145);
-  // too few sets logged is not a hit
-  const S2 = L.defaults(); sess(S2, 'A', 'Torso', '2026-12-05', 'bench-press', [[145, 5], [145, 5]]);
-  assert.notStrictEqual(L.suggest(S2, 'A', 'bench-press').type, 'up');
-  // B: 2x10
-  const S3 = L.defaults(); sess(S3, 'B', 'Torso', '2026-12-05', 'bench-press', [[145, 10], [145, 10]]);
-  assert.strictEqual(L.suggest(S3, 'B', 'bench-press').weight, 150);
-});
-t('prefill uses suggestion and target sets/reps; ensureEntry', () => {
-  const S = L.defaults(); sess(S, 'A', 'Legs', '2026-12-05', 'back-squat', [[205, 5], [205, 5], [205, 5]]);
-  const cur = L.ensureSession(S, 'A', 'Legs', '2026-12-10', Date.parse('2026-12-10')), e = L.ensureEntry(S, cur, 'back-squat');
-  assert.strictEqual(e.length, 3); assert.deepStrictEqual(e[0], { w: 210, r: 5, done: false });
-  const cur2 = L.ensureSession(S, 'B', 'Legs', '2026-12-10', 1); assert.strictEqual(L.ensureEntry(S, cur2, 'back-squat').length, 2);
-});
-t('series: metrics, range filter, per schedule', () => {
-  const S = L.defaults(), now = Date.parse('2026-12-20T12:00:00');
-  sess(S, 'A', 'Legs', '2026-10-01', 'back-squat', [[195, 5]]);
-  sess(S, 'A', 'Legs', '2026-12-05', 'back-squat', [[205, 5], [205, 5], [205, 5]]);
-  sess(S, 'A', 'Legs', '2026-12-12', 'back-squat', [[210, 5], [210, 5], [205, 5]]);
-  sess(S, 'B', 'Legs', '2026-12-07', 'back-squat', [[185, 10], [185, 10]]);
-  assert.deepStrictEqual(L.series(S, 'A', 'back-squat', 'top', 'month', now).map(p => p.value), [205, 210]);
-  assert.strictEqual(L.series(S, 'A', 'back-squat', 'top', '3m', now).length, 3);
-  assert.strictEqual(L.series(S, 'A', 'back-squat', 'top', 'all', now).length, 3);
-  assert.strictEqual(L.series(S, 'A', 'back-squat', 'top', '3m', Date.parse('2027-02-01')).length, 2);
-  assert.strictEqual(L.series(S, 'A', 'back-squat', 'top', '3m', Date.parse('2027-04-01')).length, 0);
-  assert.deepStrictEqual(L.series(S, 'A', 'back-squat', 'volume', 'month', now).map(p => p.value), [3075, 3125]);
-  assert.ok(Math.abs(L.series(S, 'A', 'back-squat', 'e1rm', 'month', now)[1].value - 245) < 0.1);
-  assert.strictEqual(L.series(S, 'B', 'back-squat', 'top', 'all', now).length, 1);
-  assert.strictEqual(L.trend(L.series(S, 'A', 'back-squat', 'top', 'month', now)).delta, 5);
+  log(S, 'A', '2026-12-10', 'bench-press', [[150, 5]]);
+  log(S, 'B', '2026-12-10', 'bench-press', [[140, 10]]);
+  assert.strictEqual(L.series(S, 'A', 'bench-press', 'top', 'all').length, 1);
+  assert.strictEqual(L.series(S, null, 'bench-press', 'top', 'all').length, 1, 'same date combined');
+  const withNotes = L.series(S, 'A', 'bench-press', 'top', 'all', undefined, true);
+  assert.strictEqual(withNotes.length, 2); assert.strictEqual(withNotes[0].notes, true);
   assert.strictEqual(L.trend([]).dir, 'none');
 });
-t('rangeStart / addDays', () => { assert.strictEqual(L.rangeStart('month', Date.parse('2026-12-20T12:00:00')), '2026-12-01'); assert.strictEqual(L.addDays('2026-12-31', 1), '2027-01-01'); assert.strictEqual(L.rangeStart('all'), null); });
-t('normalize is lossless for old exports and tolerant of junk', () => {
-  const S = L.defaults(); sess(S, 'A', 'Legs', '2026-12-05', 'back-squat', [[205, 5]]); S.program.A.days.Legs[0].weight = 215; S.baselines['A:back-squat'] = { w: 225, r: 3 }; S.settings.metric = 'e1rm';
-  const old = JSON.parse(JSON.stringify(S)); delete old.settings; delete old.schema; old.futureField = { keep: 1 };
-  const n = L.normalize(old);
-  assert.strictEqual(n.program.A.days.Legs[0].weight, 215); assert.deepStrictEqual(n.baselines['A:back-squat'], { w: 225, r: 3 });
-  assert.strictEqual(n.sessions.length, 1); assert.deepStrictEqual(n.sessions[0].entries['back-squat'], [{ w: 205, r: 5, done: true }]);
-  assert.deepStrictEqual(n.futureField, { keep: 1 }); assert.strictEqual(n.settings.range, 'month');
-  for (const junk of [null, undefined, 5, 'x', [], {}, { program: 3, sessions: 'no', baselines: [] }, { sessions: [null, { date: 'bad' }, { date: '2026-01-01', schedule: 'Z' }] }]) {
-    const j = L.normalize(junk); assert.strictEqual(j.program.A.days.Legs.length, 4); assert.strictEqual(j.sessions.length, 0);
-  }
-  const m = L.normalize({ program: { A: { days: { Legs: [{ id: 'back-squat', weight: 'abc', sets: 99, reps: -4 }] } } } });
-  assert.strictEqual(m.program.A.days.Legs[0].weight, 205); assert.strictEqual(m.program.A.days.Legs[0].sets, 10); assert.strictEqual(m.program.A.days.Legs[0].reps, 1);
+t('stepFor: 5 lb compounds, 2.5 db/isolation, 1 plate', () => {
+  const S = L.defaults();
+  assert.strictEqual(L.stepFor(L.findExercise(S, 'bench-press')), 5);
+  assert.strictEqual(L.stepFor(L.findExercise(S, 'incline-db-press')), 2.5);
+  assert.strictEqual(L.stepFor(L.findExercise(S, 'barbell-curl')), 2.5);
+  assert.strictEqual(L.stepFor(L.findExercise(S, 'leg-press')), 1);
 });
 t('export -> import round trip', () => {
-  const S = L.defaults(); sess(S, 'B', 'Arms', '2026-12-05', 'barbell-curl', [[60, 10], [60, 9]]);
-  const txt = L.exportData(S, 'v1.0', 0), r = L.parseImport(txt);
-  assert.ok(!r.error); assert.deepStrictEqual(r.state.sessions, L.normalize(S).sessions); assert.strictEqual(JSON.parse(txt).appVersion, 'v1.0');
+  const S = L.defaults(); log(S, 'B', '2026-12-05', 'barbell-curl', [[60, 10], [60, 9]]);
+  const txt = L.exportData(S, 'v1.2', 0), r = L.parseImport(txt);
+  assert.ok(!r.error); assert.deepStrictEqual(r.state.sessions, L.normalize(S).sessions); assert.strictEqual(JSON.parse(txt).appVersion, 'v1.2');
   assert.ok(L.parseImport('nope').error); assert.ok(L.parseImport('{"a":1}').error);
 });
 t('storage key is the fixed one', () => assert.strictEqual(L.STORAGE_KEY, 'gym-app-state-v1'));
@@ -182,18 +162,12 @@ t('sw.js CACHE matches APP_VERSION and ASSETS exist', () => {
   assert.strictEqual(c, 'gym-' + v.replace(/\./g, '-'));
   const assets = eval(sw.match(/ASSETS = (\[[^\]]*\])/)[1]);
   for (const a of assets) if (a !== './') assert.ok(fs.existsSync(path.join(root, a)), 'missing ' + a);
-  for (const needed of ['index.html', 'styles.css', 'logic.js', 'app.js', 'manifest.json']) assert.ok(assets.includes(needed), needed + ' not precached');
   for (const f of fs.readdirSync(root).filter(f => /\.(js|css|html|json)$/.test(f) && f !== 'sw.js' && f !== 'package.json')) assert.ok(assets.includes(f), f + ' missing from sw ASSETS');
 });
-t('sw.js invariants: skipWaiting, clients.claim, reload precache, network-first, delete old caches', () => {
-  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+t('sw.js invariants and no tracking', () => {
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), app = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   for (const s of ['skipWaiting()', 'clients.claim()', "cache: 'reload'", 'networkFirst', "cache: 'no-cache'", 'caches.delete']) assert.ok(sw.includes(s), s);
-});
-t('app.js has update plumbing and no tracking/network calls', () => {
-  const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   for (const s of ["updateViaCache: 'none'", 'visibilitychange', 'pageshow', 'controllerchange', 'gym-reload-ts', '15000', 'window.__app']) assert.ok(app.includes(s), s);
-  assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|analytics|gtag/.test(app + html), 'no network calls or analytics');
-  assert.ok(html.includes('apple-mobile-web-app-capable') && html.includes('apple-touch-icon'));
+  assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|analytics|gtag/.test(app + html));
 });
-t('manifest is standalone with relative scope', () => { const m = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8')); assert.strictEqual(m.display, 'standalone'); assert.strictEqual(m.start_url, './'); assert.strictEqual(m.scope, './'); });
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

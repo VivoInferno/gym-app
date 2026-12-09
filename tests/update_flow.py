@@ -18,7 +18,7 @@ async def run(engine):
             page = await ctx.new_page(); errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
             await page.goto(f'http://127.0.0.1:{PORT}/'); await page.wait_for_selector('.tile.big')
             await page.wait_for_function('navigator.serviceWorker.controller !== null', timeout=10000)
-            await page.evaluate("(() => { const L = __app.logic, S = __app.state, d = L.today(), s = L.ensureSession(S, 'A', 'Legs', d, Date.now()); s.entries['back-squat'] = [{ w: 215, r: 5, done: true }]; __app.save(); })()")
+            await page.evaluate("(() => { const L = __app.logic, S = __app.state, d = L.today(), s = L.ensureSession(S, 'A', d, 'legs', Date.now()); s.entries['back-squat'] = [{ w: 215, r: 5, done: true }]; __app.save(); })()")
             await page.reload(); await page.wait_for_selector('.tile.big')
             before = await page.evaluate('__app.version'); label = await page.inner_text('#version')
             setv(NEXT)  # "deploy"
